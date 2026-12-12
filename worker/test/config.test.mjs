@@ -23,7 +23,7 @@ const proxyNames = [...yaml.matchAll(/^  - \{name: "([^"]+)"/gm)].map((m) => m[1
 const entryNames = [...yaml.matchAll(/^  - name: (\S+)\n    type: masque$/gm)].map((m) => m[1]);
 
 t(`接入点 ${entries} 个`, entries === 57);
-t(`组合 ${combos} 个 (57 x 2)`, combos === 114);
+t(`组合 ${combos} 个 (2 落地 x 10 精选首跳，瘦身版)`, combos === 20);
 t("有 WARP直连 组", groups.includes("WARP直连"));
 t("有三个地区组",
   ["亚洲线路", "欧洲线路"].every((g) => groups.includes(g)));
@@ -139,9 +139,10 @@ t(`无悬空引用${dangling.length ? " (" + dangling.slice(0, 3) + ")" : ""}`, 
 
   // 各家都要能命中
   const must = [
-    "anthropic.com", "grok.com", "perplexity.ai", "deepseek.com",
+    "anthropic.com", "grok.com", "perplexity.ai", "chatgpt.com",
+    "gemini.google.com", "notebooklm.google.com",
     "midjourney.com", "huggingface.co", "cursor.com", "elevenlabs.io",
-    "mistral.ai", "meta.ai", "openrouter.ai", "kimi.com",
+    "mistral.ai", "meta.ai", "openrouter.ai",
   ];
   const miss = must.filter((d) => !y.includes(`DOMAIN-SUFFIX,${d},🤖 AI服务`));
   t(`覆盖各家 AI${miss.length ? " 缺:" + miss.slice(0, 3) : ""}`, miss.length === 0);
@@ -160,8 +161,14 @@ t(`无悬空引用${dangling.length ? " (" + dangling.slice(0, 3) + ")" : ""}`, 
   const ds = [...y.matchAll(/^  - DOMAIN-SUFFIX,([^,]+),🤖 AI服务$/gm)].map((m) => m[1]);
   t(`AI 域名 ${ds.length} 条无重复`, new Set(ds).size === ds.length);
 
-  // AI 分组要能选到所有落地
+  // 国产 AI 不绕美国，走快速的节点选择
+  t("国产 AI 走节点选择不绕美国",
+    y.includes("DOMAIN-SUFFIX,deepseek.com,🚀 节点选择") &&
+    y.includes("DOMAIN-SUFFIX,kimi.com,🚀 节点选择"));
+  // AI 分组要能选到所有落地，且默认就是美国落地
   const ai = y.split("  - name: 🤖 AI服务")[1].split("\n  - name:")[0];
+  t("AI服务 默认成员是美国落地",
+    /^    proxies:\n      - 🇺🇸 美国落地$/m.test(ai));
   t("AI服务 能选地区线路", ai.includes("亚洲线路"));
   t("AI服务 能选 WARP直连", ai.includes("WARP直连"));
 }
@@ -219,7 +226,7 @@ t(`无悬空引用${dangling.length ? " (" + dangling.slice(0, 3) + ")" : ""}`, 
   t(`并存时接入点 ${both.entries} 个 (免费 57 + ZT 14)`, both.entries === 71);
   t(`免费边缘 ${both.freeEdges} 个`, both.freeEdges === 57);
   t(`团队边缘 ${both.teamEdges} 个`, both.teamEdges === 14);
-  t(`组合 ${both.combos} 个 (71 x 2)`, both.combos === 142);
+  t(`组合 ${both.combos} 个 (2 落地 x 10 精选首跳)`, both.combos === 20);
   t("三族的直连组都在",
     gs.includes("ZT团队边缘") && gs.includes("WARP直连"));
   t("三个聚合组都在",
@@ -480,8 +487,8 @@ t(`无悬空引用${dangling.length ? " (" + dangling.slice(0, 3) + ")" : ""}`, 
 
   // 规则集只盖到 googlevideo/nflx 主域，这些拉流 CDN 全在外面 ——
   // 漏掉就回落漏网之鱼，跟着默认节点走了
-  const streamMust = ["googlevideo.com", "netflix.com", "nflxvideo.net",
-                      "dssott.com", "aiv-cdn.net", "ttvnw.net", "ibytedtos.com",
+  const streamMust = ["googlevideo.com",
+                      "dssott.com", "aiv-cdn.net", "ttvnw.net",
                       "fast.com", "speedtest.net"];
   const streamMiss = streamMust.filter((d) => !y.includes(`DOMAIN-SUFFIX,${d},🎬 流媒体`));
   t(`流媒体域名走 🎬 流媒体${streamMiss.length ? " 缺:" + streamMiss : ""}`,
@@ -584,8 +591,10 @@ t(`无悬空引用${dangling.length ? " (" + dangling.slice(0, 3) + ")" : ""}`, 
   const manyPick = [...many.yaml
     .split("  - name: ♻️ 自动选择\n")[1].split("\n  - name:")[0]
     .matchAll(/^      - "([^"]+)"$/gm)].map((m) => m[1]);
-  t("第 3 台备胎不进自动测速池",
-    manyPick.some((m) => m.startsWith("W3-")) && !manyPick.some((m) => m.startsWith("W4-")));
+  t("只有第 1 台备胎的 443 进自动测速池（测速不抢视频带宽）",
+    manyPick.some((m) => m.startsWith("W2-")) &&
+    !manyPick.some((m) => m.startsWith("W3-")) &&
+    manyPick.filter((m) => m.startsWith("W2-")).every((m) => m.endsWith("-443")));
 }
 
 // ---- 拥塞控制档位 ----
@@ -699,8 +708,8 @@ t(`无悬空引用${dangling.length ? " (" + dangling.slice(0, 3) + ")" : ""}`, 
     const stream = grpDef(r.yaml, "🎬 流媒体自动");
     const zg = grpDef(r.yaml, "ZT团队边缘");
 
-    t("♻️ 自动选择 每 60 秒重测一轮", /interval: 60/.test(auto));
-    t("♻️ 自动选择 换手阈值收到 10ms", /tolerance: 10/.test(auto));
+    t("♻️ 自动选择 每 90 秒重测一轮", /interval: 90/.test(auto));
+    t("♻️ 自动选择 换手阈值 15ms", /tolerance: 15/.test(auto));
     t("♻️ 自动选择 2 秒不回就判失败", /timeout: 2000/.test(auto));
     t("♻️ 自动选择 开机即测（lazy:false）", /lazy: false/.test(auto));
     // max-failed-times 故意是 2 而不是 1：设成 1 时一次抖动就把好节点标死，
@@ -712,8 +721,8 @@ t(`无悬空引用${dangling.length ? " (" + dangling.slice(0, 3) + ")" : ""}`, 
     // 判定不合格时才换。下面是完整的不变量断言（探测点档位一起守）。
     t("🎬 流媒体自动 粘性 300s / 150ms（不是 90s / 10ms）",
       /interval: 300/.test(stream) && /tolerance: 150/.test(stream));
-    t("ZT团队边缘 收紧到 90s / 15ms",
-      /interval: 90/.test(zg) && /tolerance: 15/.test(zg));
+    t("ZT团队边缘 180s / 15ms（少测速，多留带宽给视频）",
+      /interval: 180/.test(zg) && /tolerance: 15/.test(zg));
     t("ZT团队边缘 也开机即测", /lazy: false/.test(zg));
 
     // 参数越收越紧，但池子不能跟着变大 —— 手机上并发握手次数是硬预算。
@@ -877,8 +886,8 @@ t(`无悬空引用${dangling.length ? " (" + dangling.slice(0, 3) + ")" : ""}`, 
     t("🎬 流媒体自动 粘性 interval 300", /interval: 300/.test(st));
     t("🎬 流媒体自动 粘性 tolerance 150（值越大越不愿意换）",
       /tolerance: 150/.test(st));
-    t("♻️ 自动选择 仍是快切 60/10（短连接，无副作用）",
-      /interval: 60/.test(au) && /tolerance: 10/.test(au));
+    t("♻️ 自动选择 仍是快切 90/15（短连接，无副作用）",
+      /interval: 90/.test(au) && /tolerance: 15/.test(au));
 
     // (4) 服务族同出口。直接在 rules 列表上做匹配，不看注释文字 ——
     //     这几个域名全部由内联规则命中，且内联规则排在 RULE-SET 前面。
@@ -952,6 +961,59 @@ t(`无悬空引用${dangling.length ? " (" + dangling.slice(0, 3) + ")" : ""}`, 
     t("手选通道还在（流媒体组仍留着逐个节点）",
       sm.includes("      - 🌐 落地出口") && sm.includes('      - "'));
   }
+
+// ---- 🇺🇸 美国落地 + 4K 流畅 ----
+// 起因：ChatGPT/Gemini/NotebookLM/Netflix/TikTok 按出口国家判定，
+// 旧版默认落地是延迟最低的亚洲出口，等于默认判错地区；
+// 同时 1140 个组合节点 + 高频测速在抢手机 CPU 和带宽，4K 必卡。
+{
+  const operaUS = { username: "U", password: "P", landings: [
+    { tag: "亚洲1", loc: "亚洲", ip: "1.1.1.1", port: 443, host: "as0.sec-tunnel.com" },
+    { tag: "美洲1", loc: "美洲", ip: "2.2.2.2", port: 443, host: "am0.sec-tunnel.com" },
+    { tag: "美洲2", loc: "美洲", ip: "2.2.2.3", port: 443, host: "am1.sec-tunnel.com" },
+  ]};
+  const protonUS = { privateKey: "PK", servers: [
+    { name: "美国1", cc: "US", ip: "3.3.3.1", port: 51820, pub: "A" },
+    { name: "日本1", cc: "JP", ip: "3.3.3.2", port: 51820, pub: "B" },
+  ]};
+  const windUS = { username: "wu", password: "wp", servers: [
+    { tag: "美国西部1", loc: "美国西部", host: "us-w.example.com", port: 443 },
+    { tag: "香港1", loc: "香港", host: "hk.example.com", port: 443 },
+  ]};
+  const r = buildConfig(warp, operaUS, protonUS, windUS);
+  const y = r.yaml;
+  const grp = (n) => y.split(`  - name: ${n}\n`)[1]?.split("\n  - name:")[0] || "";
+  const us = grp("🇺🇸 美国落地");
+  t("有 🇺🇸 美国落地 组且是 fallback（粘住出口不中途换 IP）",
+    /type: fallback/.test(us));
+  t("美国落地顺序 Opera美洲 -> Proton-美国 -> WS-美国西部",
+    us.indexOf("- 美洲线路") >= 0 &&
+    us.indexOf("- 美洲线路") < us.indexOf("- Proton-美国") &&
+    us.indexOf("- Proton-美国") < us.indexOf("- WS-美国西部"));
+  t("美国落地不含亚洲/香港出口",
+    !us.includes("亚洲线路") && !us.includes("WS-香港"));
+  t("美国落地用严格探测", us.includes('expected-status: "204"'));
+  for (const d of ["netflix.com", "nflxvideo.net", "tiktok.com",
+                   "tiktokv.com", "ibytedtos.com"]) {
+    t(`${d} 走美国落地`, y.includes(`DOMAIN-SUFFIX,${d},🇺🇸 美国落地`));
+  }
+  t("YouTube 不绕美国（亚洲出口更快，4K 更稳）",
+    y.includes("DOMAIN-SUFFIX,googlevideo.com,🎬 流媒体"));
+  t("🌐 落地出口首选美国落地",
+    /^    proxies:\n      - 🇺🇸 美国落地$/m.test(grp("🌐 落地出口")));
+  t("组合瘦身到每落地 10 个首跳", r.combos === 30);
+  t("规则集经代理下载（raw.githubusercontent 国内直连拉不到）",
+    (y.match(/proxy: 🚀 节点选择/g) || []).length >= 20);
+  // 4K：单族聚合 round-robin，同出口 IP 摊多隧道
+  t("⚡ 聚合WARP 是 round-robin（4K 多连接摊隧道）",
+    /strategy: round-robin/.test(grp("⚡ 聚合WARP")));
+  t("⚡ 聚合（混族）保持 consistent-hashing",
+    /strategy: consistent-hashing/.test(grp("⚡ 聚合")));
+  const stream = grp("🎬 流媒体");
+  t("🎬 流媒体手选里聚合WARP 排在混族聚合前",
+    stream.indexOf("- ⚡ 聚合WARP") >= 0 &&
+    stream.indexOf("- ⚡ 聚合WARP") < stream.indexOf("- ⚡ 聚合\n"));
+}
 
 console.log(`\n通过 ${pass} 失败 ${fail}`);
 if (fail) process.exit(1);

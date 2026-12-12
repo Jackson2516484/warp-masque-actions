@@ -666,7 +666,14 @@ function buildEntries(dev, { slot = 1, cc = "", plus = false } = {}) {
   return { entries, proxies, v4Entries, teamEntries: [], teamProxies: [] };
 }
 var AI_DOMAINS = [
-  // OpenAI（规则集已有 openai.com/chatgpt.com/sora.com，这几个是补的）
+  // OpenAI。规则集里有，但内联一份排在 RULE-SET 前面，保证整族同出口：
+  // 页面在 chatgpt.com、静态资源在 oaistatic、上传文件在 oaiusercontent，
+  // 只盖住主域会出现「页面打开、登录/上传转圈」。
+  "openai.com",
+  "chatgpt.com",
+  "oaistatic.com",
+  "oaiusercontent.com",
+  "sora.com",
   "openai.fm",
   "operator.chatgpt.com",
   "chat.com",
@@ -676,8 +683,11 @@ var AI_DOMAINS = [
   "claudeusercontent.com",
   // Google
   "gemini.google.com",
+  "bard.google.com",
   "aistudio.google.com",
   "generativelanguage.googleapis.com",
+  "ai.google.dev",
+  "makersuite.google.com",
   "notebooklm.google.com",
   "notebooklm.google",
   "labs.google",
@@ -765,8 +775,9 @@ var AI_DOMAINS = [
   "pinecone.io",
   "weaviate.io",
   "qdrant.tech",
-  "chromadb.com",
-  // 国产（默认也走代理，很多在国内反而连不上或要境外号）
+  "chromadb.com"
+];
+var CN_AI_DOMAINS = [
   "deepseek.com",
   "moonshot.cn",
   "moonshotai.com",
@@ -837,12 +848,7 @@ var STREAM_DOMAINS = [
   "youtubei.googleapis.com",
   "youtube-nocookie.com",
   "youtubekids.com",
-  // 奈飞 / 迪士尼 / 亚马逊 / HBO
-  "netflix.com",
-  "nflxvideo.net",
-  "nflximg.net",
-  "nflxso.net",
-  "nflxext.com",
+  // 迪士尼 / 亚马逊 / HBO（奈飞单独走美国落地，见 US_STREAM_DOMAINS）
   "disneyplus.com",
   "dssott.com",
   "bamgrid.com",
@@ -862,6 +868,18 @@ var STREAM_DOMAINS = [
   "ttvnw.net",
   "vimeo.com",
   "vimeocdn.com",
+  // 测速站点（Fast/Speedtest 是最好用的「隧道真实吞吐」量尺）
+  "fast.com",
+  "speedtest.net"
+];
+var US_STREAM_DOMAINS = [
+  "netflix.com",
+  "netflix.net",
+  "nflxvideo.net",
+  "nflximg.net",
+  "nflxso.net",
+  "nflxext.com",
+  "nflxsearch.net",
   "tiktok.com",
   "tiktokv.com",
   "tiktokcdn.com",
@@ -869,10 +887,7 @@ var STREAM_DOMAINS = [
   "muscdn.com",
   "ibytedtos.com",
   "ibyteimg.com",
-  "byteoversea.com",
-  // 测速站点（Fast/Speedtest 是最好用的「隧道真实吞吐」量尺）
-  "fast.com",
-  "speedtest.net"
+  "byteoversea.com"
 ];
 var SENSITIVE_ROUTES = [
   ...PLAY_DOMAINS.map((d) => ["DOMAIN-SUFFIX", d, "\u{1F310} \u843D\u5730\u51FA\u53E3"]),
@@ -902,6 +917,7 @@ function buildRules() {
     behavior: classical
     format: text
     interval: 86400
+    proxy: \u{1F680} \u8282\u70B9\u9009\u62E9
     url: ${url}
     path: ./ruleset/${pn}.list`);
     rules.push(`  - RULE-SET,${pn},${group}`);
@@ -917,7 +933,13 @@ function buildRules() {
   for (const d of STREAM_DOMAINS) {
     head2.push(`  - DOMAIN-SUFFIX,${d},\u{1F3AC} \u6D41\u5A92\u4F53`);
   }
-  const ai = AI_DOMAINS.map((d) => `  - DOMAIN-SUFFIX,${d},\u{1F916} AI\u670D\u52A1`);
+  for (const d of US_STREAM_DOMAINS) {
+    head2.push(`  - DOMAIN-SUFFIX,${d},\u{1F1FA}\u{1F1F8} \u7F8E\u56FD\u843D\u5730`);
+  }
+  const ai = [
+    ...AI_DOMAINS.map((d) => `  - DOMAIN-SUFFIX,${d},\u{1F916} AI\u670D\u52A1`),
+    ...CN_AI_DOMAINS.map((d) => `  - DOMAIN-SUFFIX,${d},\u{1F680} \u8282\u70B9\u9009\u62E9`)
+  ];
   return { prov: prov.join("\n"), rules: [...head2, ...ai, ...rules].join("\n") };
 }
 function head(ipv6) {
@@ -1020,7 +1042,12 @@ dns:
     '+.claude.ai':
       - https://1.1.1.1/dns-query
       - https://8.8.8.8/dns-query
-${dnsPin(STREAM_DOMAINS)}`;
+${dnsPin([
+    ...STREAM_DOMAINS,
+    ...US_STREAM_DOMAINS,
+    "gemini.google.com",
+    "notebooklm.google.com"
+  ])}`;
 }
 function tailGroups(picks) {
   return `  - name: \u{1F4F9} \u6CB9\u7BA1\u89C6\u9891
@@ -1034,6 +1061,7 @@ ${p(picks)}
   - name: \u{1F3A5} \u5948\u98DE\u89C6\u9891
     type: select
     proxies:
+      - \u{1F1FA}\u{1F1F8} \u7F8E\u56FD\u843D\u5730
       - \u{1F680} \u8282\u70B9\u9009\u62E9
       - \u267B\uFE0F \u81EA\u52A8\u9009\u62E9
       - \u{1F504} \u6545\u969C\u8F6C\u79FB
@@ -1043,6 +1071,7 @@ ${p(picks)}
     type: select
     proxies:
       - \u{1F680} \u8282\u70B9\u9009\u62E9
+      - \u{1F1FA}\u{1F1F8} \u7F8E\u56FD\u843D\u5730
       - \u267B\uFE0F \u81EA\u52A8\u9009\u62E9
       - \u{1F504} \u6545\u969C\u8F6C\u79FB
       - \u{1F3AF} \u5168\u7403\u76F4\u8FDE
@@ -1057,6 +1086,7 @@ ${p(picks)}
   - name: \u{1F916} AI\u670D\u52A1
     type: select
     proxies:
+      - \u{1F1FA}\u{1F1F8} \u7F8E\u56FD\u843D\u5730
       - \u{1F310} \u843D\u5730\u51FA\u53E3
       - \u{1F680} \u8282\u70B9\u9009\u62E9
       - \u267B\uFE0F \u81EA\u52A8\u9009\u62E9
@@ -1142,17 +1172,34 @@ function buildConfig(warp, opera, proton, wind, ztDevice = null, extraWarps = []
   if (!frontAll.length) {
     throw new Error("\u6CA1\u6709\u53EF\u7528\u7684 MASQUE \u63A5\u5165\u70B9\uFF1Aconsumer WARP \u548C Zero Trust \u8BBE\u5907\u90FD\u7F3A\u5931");
   }
-  const dialerPool = zt ? interleave(teamEntries, warpV4) : warpV4;
+  const pickNode = (n) => {
+    const m = /-(\d+)$/.exec(n);
+    return !m || PICK_PORTS.includes(Number(m[1]));
+  };
+  const dialerPool = (() => {
+    const pool = interleave(
+      teamEntries.filter(pickNode),
+      freeV4.filter(pickNode)
+    );
+    return pool.length ? pool : extraEntries;
+  })();
+  const OPERA_FRONTS_PER_LANDING = 10;
   const byLoc = {};
-  for (const land of opera.landings) {
-    for (const ent of frontAll) {
+  opera.landings.forEach((land, li) => {
+    const pool = dialerPool;
+    const take = Math.min(OPERA_FRONTS_PER_LANDING, pool.length);
+    const fronts = Array.from(
+      { length: take },
+      (_, i) => pool[(li * 3 + i) % pool.length]
+    );
+    for (const ent of fronts) {
       const name = `${land.tag}@${ent}`;
       (byLoc[land.loc] ||= []).push(name);
       proxies.push(
         `  - {name: "${name}", type: http, server: ${land.ip}, port: ${land.port}, username: ${opera.username}, password: ${opera.password}, tls: true, sni: ${land.host}, skip-cert-verify: false, dialer-proxy: ${ent}}`
       );
     }
-  }
+  });
   const combos = Object.values(byLoc).reduce((a, b) => a + b.length, 0);
   let protonNames = [];
   const protonByCC = {};
@@ -1190,9 +1237,12 @@ function buildConfig(warp, opera, proton, wind, ztDevice = null, extraWarps = []
   const windLocNames = Object.keys(windByLoc).map((l) => `WS-${l}`);
   const windLocDefs = Object.entries(windByLoc).map(([loc, names]) => `  - name: WS-${loc}
     type: url-test
-    url: ${TEST_REACH}
+    url: ${TEST_STRICT}
+${EXPECT_204}
     interval: 300
     tolerance: 100
+    timeout: 3000
+    max-failed-times: 2
     lazy: true
     proxies:
 ${q(names)}`).join("\n\n");
@@ -1200,19 +1250,45 @@ ${q(names)}`).join("\n\n");
   const protonCCNames = Object.keys(protonByCC).map((c) => `Proton-${c}`);
   const protonCCDefs = Object.entries(protonByCC).map(([cc, names]) => `  - name: Proton-${cc}
     type: url-test
-    url: ${TEST_REACH}
+    url: ${TEST_STRICT}
+${EXPECT_204}
     interval: 300
     tolerance: 100
+    timeout: 3000
+    max-failed-times: 2
     lazy: true
     proxies:
 ${q(names)}`).join("\n\n");
+  const usMembers = [];
+  if (locNames.includes("\u7F8E\u6D32\u7EBF\u8DEF")) usMembers.push("\u7F8E\u6D32\u7EBF\u8DEF");
+  if (protonByCC["\u7F8E\u56FD"]) usMembers.push("Proton-\u7F8E\u56FD");
+  for (const l of ["\u7F8E\u56FD\u897F\u90E8", "\u7F8E\u56FD\u4E1C\u90E8", "\u7F8E\u56FD\u4E2D\u90E8"]) {
+    if (windByLoc[l]) usMembers.push(`WS-${l}`);
+  }
+  const usGroupDef = `
+  - name: \u{1F1FA}\u{1F1F8} \u7F8E\u56FD\u843D\u5730
+    type: fallback
+    url: ${TEST_STRICT}
+${EXPECT_204}
+    interval: 300
+    timeout: 3500
+    max-failed-times: 2
+    lazy: false
+    proxies:
+${p(usMembers.length ? usMembers : [
+    ...locNames,
+    ...zt ? ["ZT\u56E2\u961F\u8FB9\u7F18"] : [],
+    ...warpAll.length ? ["WARP\u76F4\u8FDE"] : []
+  ])}
+`;
   const landingPool = [];
+  if (usMembers.length) landingPool.push("\u{1F1FA}\u{1F1F8} \u7F8E\u56FD\u843D\u5730");
   if (protonNames.length) landingPool.push("Proton\u7EBF\u8DEF");
   if (windNames.length) landingPool.push("Windscribe\u7EBF\u8DEF");
   landingPool.push(...locNames);
   if (zt) landingPool.push("ZT\u56E2\u961F\u8FB9\u7F18");
   if (warpAll.length) landingPool.push("WARP\u76F4\u8FDE");
-  const picks = [...locNames];
+  const picks = ["\u{1F1FA}\u{1F1F8} \u7F8E\u56FD\u843D\u5730", ...locNames];
   if (zt) picks.push("ZT\u56E2\u961F\u8FB9\u7F18");
   if (warpAll.length) picks.push("WARP\u76F4\u8FDE");
   picks.push("\u26A1 \u805A\u5408");
@@ -1223,11 +1299,7 @@ ${q(names)}`).join("\n\n");
   const aggPool = frontV4;
   const ztAggPool = teamEntries;
   const freeAggPool = warpV4;
-  const pickNode = (n) => {
-    const m = /-(\d+)$/.exec(n);
-    return !m || PICK_PORTS.includes(Number(m[1]));
-  };
-  const extraPick = extras.slice(0, 2).flatMap((e) => e.entries);
+  const extraPick = extras.slice(0, 1).flatMap((e) => e.entries.filter((n) => n.endsWith("-443")));
   const pickPool = [
     ...freeV4.filter(pickNode),
     ...teamEntries.filter(pickNode),
@@ -1235,9 +1307,12 @@ ${q(names)}`).join("\n\n");
   ];
   const locDefs = Object.entries(byLoc).map(([loc, tags]) => `  - name: ${loc}\u7EBF\u8DEF
     type: url-test
-    url: ${TEST_REACH}
+    url: ${TEST_STRICT}
+${EXPECT_204}
     interval: 300
-    tolerance: 80
+    tolerance: 100
+    timeout: 3000
+    max-failed-times: 2
     lazy: true
     proxies:
 ${q(tags)}`).join("\n\n");
@@ -1245,7 +1320,7 @@ ${q(tags)}`).join("\n\n");
   - name: ZT\u56E2\u961F\u8FB9\u7F18
     type: url-test
     url: ${TEST_REACH}
-    interval: 90
+    interval: 180
     tolerance: 15
     timeout: 2500
     max-failed-times: 2
@@ -1256,7 +1331,7 @@ ${q(teamEntries)}
   const ztAggDef = zt ? `
   - name: \u26A1 \u805A\u5408ZT
     type: load-balance
-    strategy: consistent-hashing
+    strategy: round-robin
     url: ${TEST_REACH}
     interval: 300
     tolerance: 40
@@ -1266,7 +1341,7 @@ ${q(ztAggPool)}
   const freeAggDef = warpV4.length ? `
   - name: \u26A1 \u805A\u5408WARP
     type: load-balance
-    strategy: consistent-hashing
+    strategy: round-robin
     url: ${TEST_REACH}
     interval: 300
     tolerance: 40
@@ -1286,9 +1361,10 @@ ${q(freeAggPool)}
 ${q(warpAll)}
 ` : "";
   const streamExtra = [
-    "      - \u26A1 \u805A\u5408",
-    zt ? "      - \u26A1 \u805A\u5408ZT" : "",
     warpV4.length ? "      - \u26A1 \u805A\u5408WARP" : "",
+    zt ? "      - \u26A1 \u805A\u5408ZT" : "",
+    "      - \u26A1 \u805A\u5408",
+    "      - \u{1F1FA}\u{1F1F8} \u7F8E\u56FD\u843D\u5730",
     protonNames.length ? "      - Proton\u7EBF\u8DEF" : "",
     windNames.length ? "      - Windscribe\u7EBF\u8DEF" : "",
     "      - \u{1F310} \u843D\u5730\u51FA\u53E3",
@@ -1315,6 +1391,7 @@ ${EXPECT_204}
 #
 # \u805A\u5408\u7248\uFF1A\u4E09\u65CF\u8282\u70B9\u90FD\u5728\u8FD9\u4E00\u4EFD\u91CC\uFF0C\u5404\u7528\u5404\u7684\u5BC6\u94A5\uFF0C\u4E92\u4E0D\u9876\u66FF\u3002
 #
+#   \u{1F1FA}\u{1F1F8} \u7F8E\u56FD\u843D\u5730        ChatGPT/Gemini/NotebookLM/Netflix/TikTok \u9ED8\u8BA4\u8D70\u8FD9\u91CC
 #   \u4E9A\u6D32/\u6B27\u6D32/\u7F8E\u6D32\u7EBF\u8DEF  \u672C\u673A -> MASQUE -> Opera \u843D\u5730 -> \u76EE\u6807\uFF08\u80FD\u6362\u51FA\u53E3\u56FD\u5BB6\uFF09
 #   Proton/Windscribe   \u672C\u673A -> MASQUE -> \u5BF9\u5E94\u843D\u5730 -> \u76EE\u6807\uFF08\u80FD\u6362\u51FA\u53E3\u56FD\u5BB6\uFF09
 #   WARP\u76F4\u8FDE            \u672C\u673A -> MASQUE(\u514D\u8D39\u8FB9\u7F18 198/199) -> \u76EE\u6807\uFF08\u51FA\u53E3\u662F CF \u7684 IP\uFF0C\u5FEB\uFF09
@@ -1328,8 +1405,8 @@ ${plus ? `# W+ \u5F00\u5934\u7684\u662F**\u5DF2\u7ED1 WARP+ \u6388\u6743\u7801**
 #    Argo \u4F18\u8D28\u9AA8\u5E72\u3002\u6388\u6743\u7801\u662F\u8D26\u53F7\u5C5E\u6027\uFF0C\u5BA2\u6237\u7AEF\u91CC\u6CA1\u6709\u5355\u72EC\u7684\u300CWARP+ \u5206\u7EC4\u300D
 #    \u53EF\u9009 \u2014\u2014 \u8FD9\u4E00\u65CF\u7684\u6BCF\u4E2A\u8282\u70B9\u90FD\u662F WARP+\u3002\u5907\u80CE\uFF08W2-/W3-\uFF09\u4E0D\u5728\u91CC\u9762\u3002
 ` : ""}#
-# \u63A5\u5165\u70B9\u5171 ${frontAll.length} \u4E2A\uFF08\u514D\u8D39\u8FB9\u7F18 ${freeEntries.length}${extraEntries.length ? ` + \u5907\u7528\u514D\u8D39 ${extraEntries.length}` : ""} + ZT \u56E2\u961F\u8FB9\u7F18 ${teamEntries.length}\uFF09
-# x \u843D\u5730 ${opera.landings.length} \u4E2A = \u7EC4\u5408 ${combos} \u4E2A${protonNames.length ? `\uFF0C\u5916\u52A0 ${protonNames.length} \u4E2A Proton \u843D\u5730` : ""}${windNames.length ? ` \u548C ${windNames.length} \u4E2A Windscribe \u843D\u5730` : ""}\u3002
+# \u63A5\u5165\u70B9\u5171 ${frontAll.length} \u4E2A\uFF08\u514D\u8D39\u8FB9\u7F18 ${freeEntries.length}${extraEntries.length ? ` + \u5907\u7528\u514D\u8D39 ${extraEntries.length}` : ""} + ZT \u56E2\u961F\u8FB9\u7F18 ${teamEntries.length}\uFF09\uFF0C
+# Opera \u843D\u5730 ${opera.landings.length} \u4E2A x \u6BCF\u843D\u5730 10 \u4E2A\u7CBE\u9009\u9996\u8DF3 = \u7EC4\u5408 ${combos} \u4E2A\uFF08\u7626\u8EAB\u7248\uFF09${protonNames.length ? `\uFF0C\u5916\u52A0 ${protonNames.length} \u4E2A Proton \u843D\u5730` : ""}${windNames.length ? ` \u548C ${windNames.length} \u4E2A Windscribe \u843D\u5730` : ""}\u3002
 # \u4EFB\u4E00\u73AF\u5931\u6548\u90FD\u6709\u66FF\u4EE3\u8DEF\u5F84\uFF1B\u67D0\u4E2A\u65CF\u6574\u4F53\u4E0D\u53EF\u7528\u65F6\uFF0C\u53E6\u5916\u4E24\u65CF\u7167\u5E38\u5DE5\u4F5C\u3002
 # \u8282\u70B9\u6570\u5B57\u5BF9\u4E0D\u5BF9\u662F\u5224\u65AD\u300C\u6709\u6CA1\u6709\u5BFC\u5165\u5230\u65E7\u914D\u7F6E\u300D\u6700\u5FEB\u7684\u529E\u6CD5\uFF1A
 #   \u672C\u4EFD\u5E94\u8BE5\u6709 \u514D\u8D39\u8FB9\u7F18 ${freeEntries.length} \u4E2A / ZT \u56E2\u961F\u8FB9\u7F18 ${teamEntries.length} \u4E2A\u3002
@@ -1375,7 +1452,7 @@ proxy-groups:
     proxies:
 ${p(landingPool)}
       - DIRECT
-
+${usGroupDef}
   # QUIC \u603B\u5F00\u5173\u3002\u9ED8\u8BA4 REJECT\uFF08\u6D4F\u89C8\u5668\u4F1A\u81EA\u52A8\u56DE\u9000 TCP\uFF09\uFF1B
   # \u4E2A\u522B App \u975E\u7528 QUIC \u4E0D\u53EF\u7684\u8BDD\uFF0C\u5728\u5BA2\u6237\u7AEF\u91CC\u628A\u5B83\u5207\u6210 DIRECT\u3002
   - name: \u{1F6AB} QUIC
@@ -1466,11 +1543,11 @@ ${p(picks)}
   # 443/4443/8443/8095 \u56DB\u4E2A\u4EE3\u8868\u6027\u7AEF\u53E3\uFF0C\u8981\u5168\u91CF\u5C31\u5728\u76F4\u8FDE\u7EC4\u91CC\u624B\u9009\u3002
   #
   # ---- \u300C\u4E00\u76F4\u7528\u4E0A\u6700\u5FEB\u8282\u70B9\u300D\u5C31\u9760\u4E0B\u9762\u8FD9\u4E94\u4E2A\u53C2\u6570 ----
-  # interval: 60  \u2014\u2014 \u4E00\u5206\u949F\u91CD\u6D4B\u4E00\u8F6E\u3002\u6D4B\u7684\u662F HEAD\uFF08\u4E0D\u662F GET \u4E0B\u8F7D\uFF09\uFF0C
+  # interval: 90  \u2014\u2014 90 \u79D2\u91CD\u6D4B\u4E00\u8F6E\u3002\u6D4B\u7684\u662F HEAD\uFF08\u4E0D\u662F GET \u4E0B\u8F7D\uFF09\uFF0C
   #   \u800C\u4E14 unified-delay: true \u4F1A\u8BA9\u5B83\u4E22\u6389\u7B2C\u4E00\u4E2A\u8BF7\u6C42\u3001\u53EA\u7528**\u5DF2\u5EFA\u597D\u7684\u96A7\u9053**
   #   \u4E0A\u7684\u7B2C\u4E8C\u4E2A\u8BF7\u6C42\u8BA1\u65F6\uFF0C\u6240\u4EE5\u4E00\u8F6E\u7684\u771F\u5B9E\u6210\u672C\u662F\u6BCF\u8282\u70B9\u4E24\u4E2A HTTP \u5934\uFF0C
   #   \u6570\u636E\u91CF\u53EF\u5FFD\u7565\uFF1BQUIC \u8FDE\u63A5\u672C\u8EAB\u6709 30s keepalive\uFF0C\u91CD\u6D4B\u4E0D\u7528\u91CD\u65B0\u63E1\u624B\u3002
-  # tolerance: 10 \u2014\u2014 \u53EA\u6709\u65B0\u8282\u70B9\u6BD4\u5F53\u524D\u5FEB 10ms \u4EE5\u4E0A\u624D\u5207\uFF0C\u907F\u514D\u5728\u4E24\u4E2A
+  # tolerance: 15 \u2014\u2014 \u53EA\u6709\u65B0\u8282\u70B9\u6BD4\u5F53\u524D\u5FEB 15ms \u4EE5\u4E0A\u624D\u5207\uFF0C\u907F\u514D\u5728\u4E24\u4E2A
   #   \u51E0\u4E4E\u4E00\u6837\u5FEB\u7684\u8282\u70B9\u4E4B\u95F4\u6765\u56DE\u8DF3\u3002\u60F3\u66F4\u9ECF\u5C31\u628A\u8FD9\u4E2A\u503C\u8C03\u5927\u3002
   # timeout: 2000 \u2014\u2014 \u8D85\u8FC7 2 \u79D2\u8FD8\u6CA1\u56DE\u5934\u7684\u8282\u70B9\u4E0D\u503C\u5F97\u9009\uFF0C\u76F4\u63A5\u5224\u5931\u8D25\u3002
   # max-failed-times: 2 \u2014\u2014 \u6545\u610F\u4E0D\u662F 1\u3002\u8BBE\u6210 1 \u65F6\u4E00\u6B21\u6296\u52A8\u5C31\u628A\u597D\u8282\u70B9\u6807\u6B7B\uFF0C
@@ -1481,8 +1558,8 @@ ${p(picks)}
   - name: \u267B\uFE0F \u81EA\u52A8\u9009\u62E9
     type: url-test
     url: ${TEST_REACH}
-    interval: 60
-    tolerance: 10
+    interval: 90
+    tolerance: 15
     timeout: 2000
     max-failed-times: 2
     lazy: false
@@ -1569,7 +1646,8 @@ ${rules}
     // 备用免费设备：台数 + 它们的节点数。UI 要靠这两个数跟用户说清楚
     // 「免费族有几台设备在扛」，也是排查「一族全死」时的第一手信息。
     extraDevices: extras.length,
-    extraEdges: extraEntries.length
+    extraEdges: extraEntries.length,
+    usMembers: usMembers.length
   };
 }
 
@@ -2020,10 +2098,14 @@ function renderUI(state, host, sp, token, cred, pushToken, protonCred, windUsage
         <b>\u4E9A\u6D32/\u6B27\u6D32/\u7F8E\u6D32\u7EBF\u8DEF</b> \u2014 MASQUE \u6253\u5E95\u518D\u843D Opera\uFF0C\u80FD\u6362\u51FA\u53E3\u56FD\u5BB6\uFF0C\u591A\u4E00\u8DF3\u4F1A\u6162\u4E9B\u3002<br>
         <b>Proton\u7EBF\u8DEF</b> \u2014 MASQUE \u6253\u5E95 + Proton WireGuard \u843D\u5730\uFF0C10 \u4E2A\u56FD\u5BB6\uFF08\u914D\u7F6E\u540E\u51FA\u73B0\uFF09\u3002<br>
         <b>Windscribe\u7EBF\u8DEF</b> \u2014 MASQUE \u6253\u5E95 + Windscribe \u843D\u5730\uFF0C13 \u4E2A\u5730\u533A\uFF0C\u6709\u9999\u6E2F\uFF08\u914D\u7F6E\u540E\u51FA\u73B0\uFF09\u3002<br>
-        <b>\u{1F310} \u843D\u5730\u51FA\u53E3</b> \u2014 \u51FA\u53E3 IP \u654F\u611F\u7AD9\u70B9\uFF08Play / \u7EF4\u57FA / \u6210\u4EBA\u7AD9 / AI\uFF09\u7684\u4E13\u7528\u51FA\u53E3\uFF0C
-        \u9ED8\u8BA4\u6309\u300C\u80FD\u6362\u51FA\u53E3\u7684\u843D\u5730 \u2192 \u56E2\u961F\u8FB9\u7F18 \u2192 \u514D\u8D39\u8FB9\u7F18\u300D\u6392\u4F18\u5148\u7EA7\u3002<br>
-        <b>\u26A1 \u805A\u5408</b> \u2014 \u5E76\u53D1\u8FDE\u63A5\u5206\u6563\u5230\u591A\u6761\u96A7\u9053\uFF0C\u5355\u96A7\u9053\u8DD1\u4E0D\u5FEB\u65F6\u7528\u3002\u6DF7\u4E86\u4E24\u65CF\uFF0C
-        \u51FA\u53E3 IP \u4F1A\u6709\u4E24\u4E2A\uFF1B\u8981\u4E25\u683C\u7EDF\u4E00\u5C31\u5207 <b>\u26A1 \u805A\u5408ZT</b> \u6216 <b>\u26A1 \u805A\u5408WARP</b>\u3002<br>
+        <b>\u{1F1FA}\u{1F1F8} \u7F8E\u56FD\u843D\u5730</b> \u2014 ChatGPT / Gemini / NotebookLM / Netflix / TikTok
+        \u9ED8\u8BA4\u8D70\u8FD9\u91CC\uFF08Opera \u7F8E\u6D32 \u2192 Proton-\u7F8E\u56FD \u2192 Windscribe \u7F8E\u56FD\uFF0C\u7C98\u4F4F\u7B2C\u4E00\u4E2A\u80FD\u7528\u7684\uFF0C
+        \u4E0D\u4E2D\u9014\u6362 IP\uFF09\u3002\u4E0D\u7528\u624B\u5207\uFF0C\u89C4\u5219\u5DF2\u7ECF\u9489\u597D\u4E86\u3002<br>
+        <b>\u{1F310} \u843D\u5730\u51FA\u53E3</b> \u2014 \u51FA\u53E3 IP \u654F\u611F\u7AD9\u70B9\uFF08Play / \u7EF4\u57FA / \u6210\u4EBA\u7AD9\uFF09\u7684\u4E13\u7528\u51FA\u53E3\uFF0C
+        \u9996\u9009\u5C31\u662F\u4E0A\u9762\u7684\u7F8E\u56FD\u843D\u5730\u3002<br>
+        <b>\u26A1 \u805A\u5408WARP / \u26A1 \u805A\u5408ZT</b> \u2014 \u770B 4K \u5361\u987F\u65F6\u5207\u8FD9\u4E2A\uFF1A\u540C\u4E00\u8D26\u53F7\u51FA\u53E3 IP \u4E0D\u53D8\uFF0C
+        \u89C6\u9891\u7684\u591A\u6761\u5206\u7247\u8FDE\u63A5\u8F6E\u6D41\u644A\u5230\u591A\u6761\u96A7\u9053\u4E0A\uFF0C\u541E\u5410\u53E0\u52A0\u53C8\u4E0D\u4F5C\u5E9F\u5206\u7247\u7B7E\u540D\u3002
+        <b>\u26A1 \u805A\u5408</b> \u6DF7\u4E86\u4E24\u65CF\u3001\u51FA\u53E3 IP \u6709\u4E24\u4E2A\uFF0C\u53EA\u9002\u5408\u666E\u901A\u7F51\u9875\u5E76\u53D1\u3002<br>
         <b>\u{1F3AC} \u6D41\u5A92\u4F53</b> \u2014 \u89C6\u9891/\u6D4B\u901F\u4E13\u7528\u51FA\u53E3\uFF0C\u548C\u5237\u7F51\u9875\u7684\u6D41\u5206\u5F00\u62E8\u4E0D\u540C\u63A5\u5165\u70B9\u3002<br>
         &nbsp;&nbsp;\u9ED8\u8BA4\u8D70 <b>\u{1F6DF} \u6D41\u5A92\u4F53\u515C\u5E95</b>\uFF1A\u5148\u5728 CF \u4E09\u65CF\u91CC\u6311\u300C\u771F\u7684\u80FD\u4E0A Google\u300D
         \u7684\u63A5\u5165\u70B9\uFF0C\u6574\u65CF\u90FD\u88AB\u5224\u6B7B\u65F6\u81EA\u52A8\u964D\u5230 <b>\u{1F310} \u843D\u5730\u51FA\u53E3</b>\uFF0C\u6574\u6279\u6362\u6389\u51FA\u53E3 IP
@@ -2055,7 +2137,7 @@ function renderUI(state, host, sp, token, cred, pushToken, protonCred, windUsage
         <div class="cell"><div class="n">${stat.wind || "\u2014"}</div><div class="l">Windscribe \u843D\u5730</div></div>
       </div>
       <div class="note">
-        \u6BCF\u4E2A\u843D\u5730\u548C\u6BCF\u4E2A\u63A5\u5165\u70B9\u90FD\u7EC4\u5408\u4E00\u904D\uFF0C\u4EFB\u4E00\u73AF\u5931\u6548\u90FD\u8FD8\u6709\u522B\u7684\u8DEF\u8D70\u3002<br>
+        \u6BCF\u4E2A\u843D\u5730\u914D 10 \u4E2A\u7CBE\u9009\u9996\u8DF3\u8F6E\u8F6C\u7EC4\u5408\uFF08\u7626\u8EAB\u7248\uFF0C\u8BA2\u9605\u5C0F\u4E00\u4E2A\u6570\u91CF\u7EA7\uFF0C\u6D4B\u901F\u4E0D\u518D\u62A2\u89C6\u9891\u5E26\u5BBD\uFF09\u3002<br>
         \u8282\u70B9\u540D <b>\u6B27\u6D321@198.1-443</b> = \u6B27\u6D32\u7B2C 1 \u4E2A\u843D\u5730\uFF0C\u7ECF 162.159.198.1:443 \u63A5\u5165\u3002<br>
         <b>ZT-</b> \u5F00\u5934\u7684\u662F Zero Trust \u56E2\u961F\u8FB9\u7F18\uFF08162.159.197.x\uFF09\uFF0C\u7528\u56E2\u961F\u5BC6\u94A5\uFF1B
         \u5176\u4F59\u63A5\u5165\u70B9\u7528\u514D\u8D39 WARP \u5BC6\u94A5\u3002<b>\u4E24\u65CF\u5E76\u5B58</b>\uFF0C\u4E00\u65CF\u6574\u4F53\u8FDE\u4E0D\u4E0A\u65F6\u53E6\u4E00\u65CF\u7167\u5E38\u5DE5\u4F5C \u2014\u2014
@@ -2069,7 +2151,7 @@ function renderUI(state, host, sp, token, cred, pushToken, protonCred, windUsage
         \u5C31\u662F\u914D\u7F6E\u6CA1\u66F4\u65B0 \u2014\u2014 \u56DE\u4E0A\u9762\u91CD\u65B0\u590D\u5236\u8BA2\u9605\u94FE\u63A5\u3001\u5BFC\u5165\u4E00\u6B21\u5373\u53EF\u3002<br>
         <b>\u60F3\u4E00\u76F4\u8DD1\u5728\u6700\u5FEB\u7684\u63A5\u5165\u70B9\u4E0A\uFF0C\u5C31\u522B\u624B\u52A8\u9489\u6B7B\u67D0\u4E00\u4E2A\u5177\u4F53\u8282\u70B9\u3002</b>
         \u9489\u6B7B = \u5173\u6389\u81EA\u52A8\u4F18\u9009\uFF0C\u90A3\u6761\u94FE\u8DEF\u4E00\u6162\u4F60\u5C31\u53EA\u80FD\u5E72\u7B49\u3002\u7528
-        <b>\u267B\uFE0F \u81EA\u52A8\u9009\u62E9</b>\uFF08\u6BCF 60 \u79D2\u91CD\u6D4B\u4E00\u8F6E\uFF0C\u65B0\u8282\u70B9\u5FEB\u51FA 10ms \u4EE5\u4E0A\u5C31\u6362\u624B\uFF09\uFF1B
+        <b>\u267B\uFE0F \u81EA\u52A8\u9009\u62E9</b>\uFF08\u6BCF 90 \u79D2\u91CD\u6D4B\u4E00\u8F6E\uFF0C\u65B0\u8282\u70B9\u5FEB\u51FA 15ms \u4EE5\u4E0A\u5C31\u6362\u624B\uFF09\uFF1B
         \u8981\u300C\u7EDD\u4E0D\u81EA\u52A8\u6362\u3001\u53EA\u6C42\u4E00\u76F4\u8FDE\u5F97\u4E0A\u300D\u5C31\u7528 <b>\u{1F504} \u6545\u969C\u8F6C\u79FB</b>\u3002
         \u60F3\u770B\u5168\u90E8 57 \u4E2A\u63A5\u5165\u70B9\u3001\u624B\u52A8\u6311\uFF0C\u7528 <b>WARP\u76F4\u8FDE</b>\u3002
       </div>
@@ -2098,7 +2180,7 @@ function renderUI(state, host, sp, token, cred, pushToken, protonCred, windUsage
         \u89C6\u9891\u662F\u4E00\u6761\u957F\u8FDE\u63A5\uFF0C\u6362\u51FA\u53E3\u4F1A\u4F5C\u5E9F googlevideo \u91CC<b>\u6309\u8BF7\u6C42\u65B9 IP \u7B7E\u540D</b>\u7684
         \u5206\u7247\u5730\u5740 \u2014\u2014 \u6362\u4E2A IP \u53BB\u53D6\u5C31\u662F 403\u3002\u6240\u4EE5\u8FD9\u4E00\u65CF\u7684\u7B56\u7565\u662F
         <b>\u53EA\u5728\u63A2\u6D4B\u5224\u5B9A\u4E0D\u5408\u683C\u65F6\u624D\u6362</b>\uFF0C\u800C\u4E0D\u662F\u300C\u8C01\u5FEB 10ms \u5C31\u6362\u8C01\u300D\u3002
-        \uFF08\u7F51\u9875\u65CF\u76F8\u53CD\uFF0C\u4ECD\u662F 60 \u79D2 / 10ms \u5FEB\u5207\uFF1A\u77ED\u8FDE\u63A5\u6362\u624B\u6CA1\u6709\u526F\u4F5C\u7528\u3002\uFF09<br>
+        \uFF08\u7F51\u9875\u65CF\u76F8\u53CD\uFF0C90 \u79D2 / 15ms \u5FEB\u5207\uFF1A\u77ED\u8FDE\u63A5\u6362\u624B\u6CA1\u6709\u526F\u4F5C\u7528\u3002\uFF09<br>
         <br>
         <b>\u7B2C\u4E09\u5C42 \xB7 \u81EA\u52A8\u6362\u51FA\u53E3\u65CF</b><br>
         \u6574\u65CF CF \u51FA\u53E3\u90FD\u88AB\u5224\u6B7B\u65F6\uFF0Curl-test \u53EA\u4F1A\u9000\u56DE<b>\u540C\u65CF\u7684\u7B2C\u4E00\u4E2A\u8282\u70B9</b>\uFF0C
@@ -2776,6 +2858,15 @@ async function ensureConfig(env) {
   return await env.KV.get(K_CFG) || yaml;
 }
 var index_default = {
+  // 定时重建（部署时配 cron: 0 */3 * * *）。Opera 凭据 4 小时过期，
+  // 以前只靠订阅被访问时按需重建——客户端拉不到订阅（域名被墙、
+  // 手机关机）时凭据就烂在 KV 里，下次打开先吃一轮死节点。
+  // 现在每 3 小时主动刷一次，配置永远是新鲜的。
+  // 重建失败不抛错：旧配置还在 KV 里，顶着用比没有强。
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(rebuild(env).catch(() => {
+    }));
+  },
   async fetch(req, env) {
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
@@ -2831,7 +2922,7 @@ var index_default = {
           "content-type": "text/yaml; charset=utf-8",
           // 文件名不加引号：部分客户端不解析引号，会把 \"x\" 当成文件名的一部分
           "content-disposition": "attachment; filename=opera-masque.yaml",
-          "profile-update-interval": "4",
+          "profile-update-interval": "2",
           "cache-control": "no-store"
         }
       });

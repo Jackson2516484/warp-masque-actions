@@ -102,7 +102,7 @@ t("状态页给出带 token 的订阅链接", !!tok);
 const sub = await worker.fetch(req(`/sub?token=${tok}`), env);
 t("默认路径 /sub 带 token 可取", sub.status === 200);
 t("订阅是 yaml", (sub.headers.get("content-type") || "").includes("yaml"));
-t("订阅带更新间隔头", sub.headers.get("profile-update-interval") === "4");
+t("订阅带更新间隔头", sub.headers.get("profile-update-interval") === "2");
 // 文件名不能带引号：部分客户端不解析，会把 \"x\" 当成文件名显示出来
 t("文件名不带引号",
   sub.headers.get("content-disposition") === "attachment; filename=opera-masque.yaml");

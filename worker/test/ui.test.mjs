@@ -219,7 +219,7 @@ const dev = (id, ip, extra = {}) => ({
   {
     const h = render(withStats());
     t("提示别手动钉死单个节点", h.includes("别手动钉死某一个具体节点"));
-    t("指路 ♻️ 自动选择 并写清 60 秒 / 10ms", h.includes("60 秒重测") && h.includes("10ms"));
+    t("指路 ♻️ 自动选择 并写清 90 秒 / 15ms", h.includes("90 秒重测") && h.includes("15ms"));
     t("指路 🔄 故障转移 给「绝不自动换」的人", h.includes("🔄 故障转移"));
     t("指路 WARP直连 给想手选的人", h.includes("WARP直连"));
   }
