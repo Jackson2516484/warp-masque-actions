@@ -353,10 +353,14 @@ export function renderUI(state, host, sp, token, cred, pushToken, protonCred, wi
         <b>亚洲/欧洲/美洲线路</b> — MASQUE 打底再落 Opera，能换出口国家，多一跳会慢些。<br>
         <b>Proton线路</b> — MASQUE 打底 + Proton WireGuard 落地，10 个国家（配置后出现）。<br>
         <b>Windscribe线路</b> — MASQUE 打底 + Windscribe 落地，13 个地区，有香港（配置后出现）。<br>
-        <b>🌐 落地出口</b> — 出口 IP 敏感站点（Play / 维基 / 成人站 / AI）的专用出口，
-        默认按「能换出口的落地 → 团队边缘 → 免费边缘」排优先级。<br>
-        <b>⚡ 聚合</b> — 并发连接分散到多条隧道，单隧道跑不快时用。混了两族，
-        出口 IP 会有两个；要严格统一就切 <b>⚡ 聚合ZT</b> 或 <b>⚡ 聚合WARP</b>。<br>
+        <b>🇺🇸 美国落地</b> — ChatGPT / Gemini / NotebookLM / Netflix / TikTok
+        默认走这里（Opera 美洲 → Proton-美国 → Windscribe 美国，粘住第一个能用的，
+        不中途换 IP）。不用手切，规则已经钉好了。<br>
+        <b>🌐 落地出口</b> — 出口 IP 敏感站点（Play / 维基 / 成人站）的专用出口，
+        首选就是上面的美国落地。<br>
+        <b>⚡ 聚合WARP / ⚡ 聚合ZT</b> — 看 4K 卡顿时切这个：同一账号出口 IP 不变，
+        视频的多条分片连接轮流摊到多条隧道上，吞吐叠加又不作废分片签名。
+        <b>⚡ 聚合</b> 混了两族、出口 IP 有两个，只适合普通网页并发。<br>
         <b>🎬 流媒体</b> — 视频/测速专用出口，和刷网页的流分开拨不同接入点。<br>
         &nbsp;&nbsp;默认走 <b>🛟 流媒体兜底</b>：先在 CF 三族里挑「真的能上 Google」
         的接入点，整族都被判死时自动降到 <b>🌐 落地出口</b>，整批换掉出口 IP
@@ -388,7 +392,7 @@ export function renderUI(state, host, sp, token, cred, pushToken, protonCred, wi
         <div class="cell"><div class="n">${stat.wind || "—"}</div><div class="l">Windscribe 落地</div></div>
       </div>
       <div class="note">
-        每个落地和每个接入点都组合一遍，任一环失效都还有别的路走。<br>
+        每个落地配 10 个精选首跳轮转组合（瘦身版，订阅小一个数量级，测速不再抢视频带宽）。<br>
         节点名 <b>欧洲1@198.1-443</b> = 欧洲第 1 个落地，经 162.159.198.1:443 接入。<br>
         <b>ZT-</b> 开头的是 Zero Trust 团队边缘（162.159.197.x），用团队密钥；
         其余接入点用免费 WARP 密钥。<b>两族并存</b>，一族整体连不上时另一族照常工作 ——
@@ -402,7 +406,7 @@ export function renderUI(state, host, sp, token, cred, pushToken, protonCred, wi
         就是配置没更新 —— 回上面重新复制订阅链接、导入一次即可。<br>
         <b>想一直跑在最快的接入点上，就别手动钉死某一个具体节点。</b>
         钉死 = 关掉自动优选，那条链路一慢你就只能干等。用
-        <b>♻️ 自动选择</b>（每 60 秒重测一轮，新节点快出 10ms 以上就换手）；
+        <b>♻️ 自动选择</b>（每 90 秒重测一轮，新节点快出 15ms 以上就换手）；
         要「绝不自动换、只求一直连得上」就用 <b>🔄 故障转移</b>。
         想看全部 57 个接入点、手动挑，用 <b>WARP直连</b>。
       </div>
@@ -431,7 +435,7 @@ export function renderUI(state, host, sp, token, cred, pushToken, protonCred, wi
         视频是一条长连接，换出口会作废 googlevideo 里<b>按请求方 IP 签名</b>的
         分片地址 —— 换个 IP 去取就是 403。所以这一族的策略是
         <b>只在探测判定不合格时才换</b>，而不是「谁快 10ms 就换谁」。
-        （网页族相反，仍是 60 秒 / 10ms 快切：短连接换手没有副作用。）<br>
+        （网页族相反，90 秒 / 15ms 快切：短连接换手没有副作用。）<br>
         <br>
         <b>第三层 · 自动换出口族</b><br>
         整族 CF 出口都被判死时，url-test 只会退回<b>同族的第一个节点</b>，

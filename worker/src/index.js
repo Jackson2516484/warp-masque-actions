@@ -248,6 +248,15 @@ async function ensureConfig(env) {
 }
 
 export default {
+  // 定时重建（部署时配 cron: 0 */3 * * *）。Opera 凭据 4 小时过期，
+  // 以前只靠订阅被访问时按需重建——客户端拉不到订阅（域名被墙、
+  // 手机关机）时凭据就烂在 KV 里，下次打开先吃一轮死节点。
+  // 现在每 3 小时主动刷一次，配置永远是新鲜的。
+  // 重建失败不抛错：旧配置还在 KV 里，顶着用比没有强。
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(rebuild(env).catch(() => {}));
+  },
+
   async fetch(req, env) {
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
@@ -316,7 +325,7 @@ export default {
           "content-type": "text/yaml; charset=utf-8",
           // 文件名不加引号：部分客户端不解析引号，会把 \"x\" 当成文件名的一部分
           "content-disposition": "attachment; filename=opera-masque.yaml",
-          "profile-update-interval": "4",
+          "profile-update-interval": "2",
           "cache-control": "no-store",
         },
       });

@@ -259,12 +259,16 @@ function buildEntries(dev, { slot = 1, cc = "", plus = false } = {}) {
 // 上游的 ai.list 就干了这事（它把整个 googleapis.com 和 bing.com 都算 AI），
 // 会把大量无关流量拽进 AI 分组。这里只放各家自己的域名。
 const AI_DOMAINS = [
-  // OpenAI（规则集已有 openai.com/chatgpt.com/sora.com，这几个是补的）
-  "openai.fm", "operator.chatgpt.com", "chat.com",
+  // OpenAI。规则集里有，但内联一份排在 RULE-SET 前面，保证整族同出口：
+  // 页面在 chatgpt.com、静态资源在 oaistatic、上传文件在 oaiusercontent，
+  // 只盖住主域会出现「页面打开、登录/上传转圈」。
+  "openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com",
+  "sora.com", "openai.fm", "operator.chatgpt.com", "chat.com",
   // Anthropic
   "anthropic.com", "claude.ai", "claudeusercontent.com",
   // Google
-  "gemini.google.com", "aistudio.google.com", "generativelanguage.googleapis.com",
+  "gemini.google.com", "bard.google.com", "aistudio.google.com",
+  "generativelanguage.googleapis.com", "ai.google.dev", "makersuite.google.com",
   "notebooklm.google.com", "notebooklm.google", "labs.google", "deepmind.com",
   // xAI
   "x.ai", "grok.com",
@@ -298,7 +302,12 @@ const AI_DOMAINS = [
   // 观测与工具链
   "langchain.com", "langsmith.com", "wandb.ai", "weightsandbiases.com",
   "pinecone.io", "weaviate.io", "qdrant.tech", "chromadb.com",
-  // 国产（默认也走代理，很多在国内反而连不上或要境外号）
+];
+
+// 国产 AI 单独一份，走快速的 🚀 节点选择（WARP 直连），不跟境外 AI 一起
+// 绕美国落地：绕一圈跨太平洋只会慢，有些还对境外 IP 更敏感。
+// 不走 DIRECT 是因为部分服务在国内直连反而连不上 / 要境外号。
+const CN_AI_DOMAINS = [
   "deepseek.com", "moonshot.cn", "moonshotai.com", "kimi.com",
   "bigmodel.cn", "zhipuai.cn", "z.ai",
   "minimaxi.com", "minimax.io", "hailuoai.com",
@@ -366,18 +375,28 @@ const STREAM_DOMAINS = [
   // 漏掉的，一漏就是「能开页面但永远不播」。
   "youtube.com", "youtu.be", "yt.be", "googlevideo.com", "ytimg.com", "ggpht.com",
   "youtubei.googleapis.com", "youtube-nocookie.com", "youtubekids.com",
-  // 奈飞 / 迪士尼 / 亚马逊 / HBO
-  "netflix.com", "nflxvideo.net", "nflximg.net", "nflxso.net", "nflxext.com",
+  // 迪士尼 / 亚马逊 / HBO（奈飞单独走美国落地，见 US_STREAM_DOMAINS）
   "disneyplus.com", "dssott.com", "bamgrid.com", "disneystreaming.com",
   "primevideo.com", "amazonvideo.com", "aiv-cdn.net", "aiv-delivery.net",
   "hbomax.com", "max.com",
   // 音乐 / 直播 / 短视频
   "spotify.com", "scdn.co", "spotifycdn.com", "spotifycdn.net",
   "twitch.tv", "ttvnw.net", "vimeo.com", "vimeocdn.com",
-  "tiktok.com", "tiktokv.com", "tiktokcdn.com", "tiktokcdn-us.com",
-  "muscdn.com", "ibytedtos.com", "ibyteimg.com", "byteoversea.com",
   // 测速站点（Fast/Speedtest 是最好用的「隧道真实吞吐」量尺）
   "fast.com", "speedtest.net",
+];
+
+// 必须美国落地的流媒体：Netflix 按出口国家给片库、且对 CF 共享出口
+// 直接判代理；TikTok 按出口 IP 判地区，落到亚洲/机房段就是刷不出来
+// 或被限。整族主机必须同组同出口（理由同 STREAM_DOMAINS 头注释），
+// 所以主域、API、CDN 一起钉到 🇺🇸 美国落地，不许拆开。
+// 其余流媒体（YouTube 等）留在 🎬 流媒体走 WARP 直连——亚洲出口
+// 一样能看，还快一个跨太平洋往返。
+const US_STREAM_DOMAINS = [
+  "netflix.com", "netflix.net", "nflxvideo.net", "nflximg.net",
+  "nflxso.net", "nflxext.com", "nflxsearch.net",
+  "tiktok.com", "tiktokv.com", "tiktokcdn.com", "tiktokcdn-us.com",
+  "muscdn.com", "ibytedtos.com", "ibyteimg.com", "byteoversea.com",
 ];
 
 // 域名 -> 分组，拼内联规则用
@@ -422,11 +441,15 @@ function buildRules() {
   const prov = [], rules = [];
   RULESETS.forEach(([group, url], i) => {
     const pn = `rule${String(i).padStart(2, "0")}`;
+    // proxy: 规则集在 raw.githubusercontent.com，国内直连经常拉不到，
+    // 拉不到时整份规则静默失效。让内核自己经节点选择下载，不依赖
+    // 系统代理开没开。
     prov.push(`  ${pn}:
     type: http
     behavior: classical
     format: text
     interval: 86400
+    proxy: 🚀 节点选择
     url: ${url}
     path: ./ruleset/${pn}.list`);
     rules.push(`  - RULE-SET,${pn},${group}`);
@@ -462,9 +485,19 @@ function buildRules() {
   for (const d of STREAM_DOMAINS) {
     head.push(`  - DOMAIN-SUFFIX,${d},🎬 流媒体`);
   }
+  // Netflix / TikTok 整族走美国落地，排在 RULE-SET 前面，
+  // 别被上游 Netflix/ProxyMedia 规则集抢去 🎬 流媒体 / 🌍 国外媒体。
+  for (const d of US_STREAM_DOMAINS) {
+    head.push(`  - DOMAIN-SUFFIX,${d},🇺🇸 美国落地`);
+  }
 
-  // 内联的 AI 域名放在 RULE-SET 前面，别被上游规则集里更宽的条目抢先命中
-  const ai = AI_DOMAINS.map((d) => `  - DOMAIN-SUFFIX,${d},🤖 AI服务`);
+  // 内联的 AI 域名放在 RULE-SET 前面，别被上游规则集里更宽的条目抢先命中。
+  // 🤖 AI服务 的默认成员是 🇺🇸 美国落地（见 tailGroups），所以
+  // ChatGPT / Gemini / NotebookLM 默认就是美国出口，不用手切。
+  const ai = [
+    ...AI_DOMAINS.map((d) => `  - DOMAIN-SUFFIX,${d},🤖 AI服务`),
+    ...CN_AI_DOMAINS.map((d) => `  - DOMAIN-SUFFIX,${d},🚀 节点选择`),
+  ];
   return { prov: prov.join("\n"), rules: [...head, ...ai, ...rules].join("\n") };
 }
 
@@ -569,7 +602,8 @@ dns:
     '+.claude.ai':
       - https://1.1.1.1/dns-query
       - https://8.8.8.8/dns-query
-${dnsPin(STREAM_DOMAINS)}`;
+${dnsPin([...STREAM_DOMAINS, ...US_STREAM_DOMAINS,
+             "gemini.google.com", "notebooklm.google.com"])}`;
 }
 
 /** 下游分组（油管/奈飞/OpenAI 那些），两种配置共用。
@@ -586,6 +620,7 @@ ${p(picks)}
   - name: 🎥 奈飞视频
     type: select
     proxies:
+      - 🇺🇸 美国落地
       - 🚀 节点选择
       - ♻️ 自动选择
       - 🔄 故障转移
@@ -595,6 +630,7 @@ ${p(picks)}
     type: select
     proxies:
       - 🚀 节点选择
+      - 🇺🇸 美国落地
       - ♻️ 自动选择
       - 🔄 故障转移
       - 🎯 全球直连
@@ -609,6 +645,7 @@ ${p(picks)}
   - name: 🤖 AI服务
     type: select
     proxies:
+      - 🇺🇸 美国落地
       - 🌐 落地出口
       - 🚀 节点选择
       - ♻️ 自动选择
@@ -737,13 +774,33 @@ export function buildConfig(warp, opera, proton, wind, ztDevice = null, extraWar
   // 落地都压在同一族 —— 交错开，任何一族整体挂掉时另一半落地照样能用。
   // 只收 IPv4：WireGuard/HTTPS 的 UDP 经 IPv6 接入点发出去，在纯 IPv4
   // 的机器上是 network is unreachable。
-  const dialerPool = zt ? interleave(teamEntries, warpV4) : warpV4;
+  const pickNode = (n) => {
+    const m = /-(\d+)$/.exec(n);
+    return !m || PICK_PORTS.includes(Number(m[1]));
+  };
+  // 首跳只用精选端口（443/4443/8443/8095）：500/1701/4500 这类端口
+  // 被运营商 QoS 的概率明显更高，落地首跳压在上面等于自带限速。
+  const dialerPool = (() => {
+    const pool = interleave(teamEntries.filter(pickNode),
+                            freeV4.filter(pickNode));
+    return pool.length ? pool : extraEntries;
+  })();
 
-  // 笛卡尔积：任一接入点或任一落地失效，其他组合仍可用。
-  // Opera 用 frontAll（免费 + 团队两族全集），要的就是回退组合尽量多。
+  // Opera 组合瘦身。原来是全笛卡尔积：12 个落地 x 95 个接入点
+  // （含 IPv6、3 台备胎、全端口）= 1140 个组合节点，订阅 1.2MB，
+  // 地区组一测速就是几百次 MASQUE+HTTPS 双层握手，手机 CPU 和
+  // 带宽先被测速吃掉，视频还没开始播就卡。
+  // 现在每个落地只配 10 个精选首跳（两族交错、逐落地轮转偏移，
+  // 同一地区的几个落地合起来仍覆盖整个精选池）。组合降到约 120 个，
+  // 地区组测速约 40 个，回退面基本不降，配置小一个数量级。
+  const OPERA_FRONTS_PER_LANDING = 10;
   const byLoc = {};
-  for (const land of opera.landings) {
-    for (const ent of frontAll) {
+  opera.landings.forEach((land, li) => {
+    const pool = dialerPool;
+    const take = Math.min(OPERA_FRONTS_PER_LANDING, pool.length);
+    const fronts = Array.from({ length: take },
+      (_, i) => pool[(li * 3 + i) % pool.length]);
+    for (const ent of fronts) {
       const name = `${land.tag}@${ent}`;
       (byLoc[land.loc] ||= []).push(name);
       proxies.push(
@@ -751,7 +808,7 @@ export function buildConfig(warp, opera, proton, wind, ztDevice = null, extraWar
         `username: ${opera.username}, password: ${opera.password}, tls: true, ` +
         `sni: ${land.host}, skip-cert-verify: false, dialer-proxy: ${ent}}`);
     }
-  }
+  });
   const combos = Object.values(byLoc).reduce((a, b) => a + b.length, 0);
 
   // Proton 落地。28 台 x 61 接入点会爆到上千节点，没必要，
@@ -801,9 +858,12 @@ export function buildConfig(warp, opera, proton, wind, ztDevice = null, extraWar
   const windLocDefs = Object.entries(windByLoc).map(([loc, names]) =>
     `  - name: WS-${loc}
     type: url-test
-    url: ${TEST_REACH}
+    url: ${TEST_STRICT}
+${EXPECT_204}
     interval: 300
     tolerance: 100
+    timeout: 3000
+    max-failed-times: 2
     lazy: true
     proxies:
 ${q(names)}`).join("\n\n");
@@ -817,9 +877,12 @@ ${q(names)}`).join("\n\n");
   const protonCCDefs = Object.entries(protonByCC).map(([cc, names]) =>
     `  - name: Proton-${cc}
     type: url-test
-    url: ${TEST_REACH}
+    url: ${TEST_STRICT}
+${EXPECT_204}
     interval: 300
     tolerance: 100
+    timeout: 3000
+    max-failed-times: 2
     lazy: true
     proxies:
 ${q(names)}`).join("\n\n");
@@ -829,7 +892,40 @@ ${q(names)}`).join("\n\n");
   // ZT 团队边缘次之（更稳，但出口还是 Cloudflare，救不了信誉），
   // 免费边缘直连兜底。只放真实存在的组，不留悬空引用 ——
   // 少一份设备就少一族，绝不能引用不存在的组（内核会直接加载失败）。
+  // 🇺🇸 美国落地：ChatGPT / Gemini / NotebookLM / Netflix / TikTok
+  // 这类按出口国家判定的服务，默认就该落美国，而不是落到延迟最低的
+  // 亚洲（旧版 🌐 落地出口 首选 Proton-自动 / 亚洲线路，延迟最低
+  // 恰恰意味着出口在日本/新加坡，AI 和奈飞照样被判地区不对）。
+  // 顺序：Opera 美洲（不限量、HTTPS 代理，奈飞美区历史上能过）
+  //   -> Proton-美国（不限量，但免费段奈飞基本判代理，作 AI 备选）
+  //   -> Windscribe 美国西部/东部/中部（2GB/月额度，只作最后备选，
+  //      西部离中国最近放前面）。
+  // fallback + 严格探测：粘住第一个能用的出口，不中途换 IP
+  // （换 IP 会作废视频分片的签名地址，也会让 AI 会话风控）。
+  const usMembers = [];
+  if (locNames.includes("美洲线路")) usMembers.push("美洲线路");
+  if (protonByCC["美国"]) usMembers.push("Proton-美国");
+  for (const l of ["美国西部", "美国东部", "美国中部"]) {
+    if (windByLoc[l]) usMembers.push(`WS-${l}`);
+  }
+  const usGroupDef = `
+  - name: 🇺🇸 美国落地
+    type: fallback
+    url: ${TEST_STRICT}
+${EXPECT_204}
+    interval: 300
+    timeout: 3500
+    max-failed-times: 2
+    lazy: false
+    proxies:
+${p(usMembers.length ? usMembers :
+      [...locNames,
+       ...(zt ? ["ZT团队边缘"] : []),
+       ...(warpAll.length ? ["WARP直连"] : [])])}
+`;
+
   const landingPool = [];
+  if (usMembers.length) landingPool.push("🇺🇸 美国落地");
   if (protonNames.length) landingPool.push("Proton线路");
   if (windNames.length) landingPool.push("Windscribe线路");
   landingPool.push(...locNames);
@@ -838,7 +934,7 @@ ${q(names)}`).join("\n\n");
 
   // 一键开关。三族节点都在这一份订阅里，用户要能按族隔离排查：
   // 「是不是只有某一族能用」这个问题，切开一看组内延迟就清楚了。
-  const picks = [...locNames];
+  const picks = ["🇺🇸 美国落地", ...locNames];
   if (zt) picks.push("ZT团队边缘");
   if (warpAll.length) picks.push("WARP直连");
   picks.push("⚡ 聚合");
@@ -862,28 +958,28 @@ ${q(names)}`).join("\n\n");
   // url-test 组用（♻️ 自动选择 / 🎬 流媒体自动）。手机上的测速量
   // 从 33 个降到 17 个，避免「测不完 -> 一片超时 -> 看着像没节点」。
   // 名字里没有端口段的（官方域名那个节点）无条件保留。
-  const pickNode = (n) => {
-    const m = /-(\d+)$/.exec(n);
-    return !m || PICK_PORTS.includes(Number(m[1]));
-  };
   // 精选池要**横跨所有免费设备（主力 + 备胎）和 ZT 族**。
   // 这是「自动优选」的核心：任何一台设备整体失效，池子里还有别的
   // 设备的节点能被测到 —— 只测主力的话，主力一死，自动选择里
   // 全是超时，看起来就是「节点全死了」。
   //
-  // 备胎只取前 2 台进池。池子每多一个成员，多一次并发 QUIC 握手，
-  // 而「♻️ 自动选择」和「🎬 流媒体自动」各自都要跑一遍 —— 手机上的
-  // 测速预算是有限的。3 台备胎的节点仍然都在 WARP直连 / 聚合WARP 里，
-  // 手选得到，只是不参与自动测速。
-  const extraPick = extras.slice(0, 2).flatMap((e) => e.entries);
+  // 备胎只取第 1 台的 443 端口进池（4 个）。池子每多一个成员，
+  // 多一次并发 QUIC 握手，而「♻️ 自动选择」和「🎬 流媒体自动」
+  // 各自都要跑一遍 —— 测速本身在抢视频的带宽和手机 CPU。
+  // 备胎的全部节点仍然都在 WARP直连 / 聚合WARP 里，手选得到。
+  const extraPick = extras.slice(0, 1)
+    .flatMap((e) => e.entries.filter((n) => n.endsWith("-443")));
   const pickPool = [...freeV4.filter(pickNode), ...teamEntries.filter(pickNode),
                     ...extraPick];
 
   const locDefs = Object.entries(byLoc).map(([loc, tags]) => `  - name: ${loc}线路
     type: url-test
-    url: ${TEST_REACH}
+    url: ${TEST_STRICT}
+${EXPECT_204}
     interval: 300
-    tolerance: 80
+    tolerance: 100
+    timeout: 3000
+    max-failed-times: 2
     lazy: true
     proxies:
 ${q(tags)}`).join("\n\n");
@@ -896,7 +992,7 @@ ${q(tags)}`).join("\n\n");
   - name: ZT团队边缘
     type: url-test
     url: ${TEST_REACH}
-    interval: 90
+    interval: 180
     tolerance: 15
     timeout: 2500
     max-failed-times: 2
@@ -908,10 +1004,15 @@ ${q(teamEntries)}
   // 单族聚合子池。两族混着放（⚡ 聚合）出口 IP 会不一样，虽然
   // consistent-hashing 按目标域名散、不会中途换出口，但要出口严格统一、
   // 或者想定位「到底哪一族慢」时，用这两个单族池。
+  // 单族聚合用 round-robin：同一账号不管从哪个接入点进，出口 IP
+  // 都是同一个，所以把视频播放器的多条分片连接轮流摊到多条隧道上
+  // 不会作废按 IP 签名的分片地址，吞吐却能叠加 —— 这是单隧道
+  // 跑不满 4K（稳定 25-50 Mbps）时最直接的提速。混族的 ⚡ 聚合
+  // 出口 IP 有两个，只能 consistent-hashing 按域名粘住。
   const ztAggDef = zt ? `
   - name: ⚡ 聚合ZT
     type: load-balance
-    strategy: consistent-hashing
+    strategy: round-robin
     url: ${TEST_REACH}
     interval: 300
     tolerance: 40
@@ -921,7 +1022,7 @@ ${q(ztAggPool)}
   const freeAggDef = warpV4.length ? `
   - name: ⚡ 聚合WARP
     type: load-balance
-    strategy: consistent-hashing
+    strategy: round-robin
     url: ${TEST_REACH}
     interval: 300
     tolerance: 40
@@ -963,9 +1064,10 @@ ${q(warpAll)}
   // 而限流时，切到 Proton / Windscribe 那几条就绕开了 —— 这是「YouTube
   // 打不开」最快的一个自救动作。所有组都按存在与否条件拼接，不留悬空引用。
   const streamExtra = [
-    "      - ⚡ 聚合",
-    zt ? "      - ⚡ 聚合ZT" : "",
     warpV4.length ? "      - ⚡ 聚合WARP" : "",
+    zt ? "      - ⚡ 聚合ZT" : "",
+    "      - ⚡ 聚合",
+    "      - 🇺🇸 美国落地",
     protonNames.length ? "      - Proton线路" : "",
     windNames.length ? "      - Windscribe线路" : "",
     "      - 🌐 落地出口",
@@ -1019,6 +1121,7 @@ ${EXPECT_204}
 #
 # 聚合版：三族节点都在这一份里，各用各的密钥，互不顶替。
 #
+#   🇺🇸 美国落地        ChatGPT/Gemini/NotebookLM/Netflix/TikTok 默认走这里
 #   亚洲/欧洲/美洲线路  本机 -> MASQUE -> Opera 落地 -> 目标（能换出口国家）
 #   Proton/Windscribe   本机 -> MASQUE -> 对应落地 -> 目标（能换出口国家）
 #   WARP直连            本机 -> MASQUE(免费边缘 198/199) -> 目标（出口是 CF 的 IP，快）
@@ -1032,8 +1135,8 @@ ${plus ? `# W+ 开头的是**已绑 WARP+ 授权码**的节点：免费边缘那
 #    Argo 优质骨干。授权码是账号属性，客户端里没有单独的「WARP+ 分组」
 #    可选 —— 这一族的每个节点都是 WARP+。备胎（W2-/W3-）不在里面。
 ` : ""}#
-# 接入点共 ${frontAll.length} 个（免费边缘 ${freeEntries.length}${extraEntries.length ? ` + 备用免费 ${extraEntries.length}` : ""} + ZT 团队边缘 ${teamEntries.length}）
-# x 落地 ${opera.landings.length} 个 = 组合 ${combos} 个${protonNames.length ? `，外加 ${protonNames.length} 个 Proton 落地` : ""}${windNames.length ? ` 和 ${windNames.length} 个 Windscribe 落地` : ""}。
+# 接入点共 ${frontAll.length} 个（免费边缘 ${freeEntries.length}${extraEntries.length ? ` + 备用免费 ${extraEntries.length}` : ""} + ZT 团队边缘 ${teamEntries.length}），
+# Opera 落地 ${opera.landings.length} 个 x 每落地 10 个精选首跳 = 组合 ${combos} 个（瘦身版）${protonNames.length ? `，外加 ${protonNames.length} 个 Proton 落地` : ""}${windNames.length ? ` 和 ${windNames.length} 个 Windscribe 落地` : ""}。
 # 任一环失效都有替代路径；某个族整体不可用时，另外两族照常工作。
 # 节点数字对不对是判断「有没有导入到旧配置」最快的办法：
 #   本份应该有 免费边缘 ${freeEntries.length} 个 / ZT 团队边缘 ${teamEntries.length} 个。
@@ -1082,7 +1185,7 @@ proxy-groups:
     proxies:
 ${p(landingPool)}
       - DIRECT
-
+${usGroupDef}
   # QUIC 总开关。默认 REJECT（浏览器会自动回退 TCP）；
   # 个别 App 非用 QUIC 不可的话，在客户端里把它切成 DIRECT。
   - name: 🚫 QUIC
@@ -1173,11 +1276,11 @@ ${p(picks)}
   # 443/4443/8443/8095 四个代表性端口，要全量就在直连组里手选。
   #
   # ---- 「一直用上最快节点」就靠下面这五个参数 ----
-  # interval: 60  —— 一分钟重测一轮。测的是 HEAD（不是 GET 下载），
+  # interval: 90  —— 90 秒重测一轮。测的是 HEAD（不是 GET 下载），
   #   而且 unified-delay: true 会让它丢掉第一个请求、只用**已建好的隧道**
   #   上的第二个请求计时，所以一轮的真实成本是每节点两个 HTTP 头，
   #   数据量可忽略；QUIC 连接本身有 30s keepalive，重测不用重新握手。
-  # tolerance: 10 —— 只有新节点比当前快 10ms 以上才切，避免在两个
+  # tolerance: 15 —— 只有新节点比当前快 15ms 以上才切，避免在两个
   #   几乎一样快的节点之间来回跳。想更黏就把这个值调大。
   # timeout: 2000 —— 超过 2 秒还没回头的节点不值得选，直接判失败。
   # max-failed-times: 2 —— 故意不是 1。设成 1 时一次抖动就把好节点标死，
@@ -1188,8 +1291,8 @@ ${p(picks)}
   - name: ♻️ 自动选择
     type: url-test
     url: ${TEST_REACH}
-    interval: 60
-    tolerance: 10
+    interval: 90
+    tolerance: 15
     timeout: 2000
     max-failed-times: 2
     lazy: false
@@ -1269,5 +1372,6 @@ ${rules}
            freeEdges: freeEntries.length,
            // 备用免费设备：台数 + 它们的节点数。UI 要靠这两个数跟用户说清楚
            // 「免费族有几台设备在扛」，也是排查「一族全死」时的第一手信息。
-           extraDevices: extras.length, extraEdges: extraEntries.length };
+           extraDevices: extras.length, extraEdges: extraEntries.length,
+           usMembers: usMembers.length };
 }
