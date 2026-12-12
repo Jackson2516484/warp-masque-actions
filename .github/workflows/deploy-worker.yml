@@ -1,0 +1,77 @@
+name: 部署 Worker
+
+# 手动触发，把 worker/src 部署到 Cloudflare（delicate-base-b643）。
+# 需要在 Settings > Secrets and variables > Actions 配三个 secret：
+#   CLOUDFLARE_API_TOKEN   权限：Workers Scripts Edit + Workers KV Storage Edit
+#   CLOUDFLARE_ACCOUNT_ID  Cloudflare 账号 ID
+#   CF_KV_NAMESPACE_ID     现有 KV 命名空间的 ID（绑错会丢掉全部状态，务必用现有的）
+# 没配齐时本流水线直接报错说明，不会乱部署。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      - name: 检查 secrets
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          KV_ID: ${{ secrets.CF_KV_NAMESPACE_ID }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for v in TOKEN ACCOUNT KV_ID; do
+            if [ -z "${!v:-}" ]; then echo "缺 secret 对应的值：$v"; missing=1; fi
+          done
+          if [ "$missing" = 1 ]; then
+            echo "到 Settings > Secrets and variables > Actions 配齐"
+            echo "CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID / CF_KV_NAMESPACE_ID 后重跑。"
+            exit 1
+          fi
+
+      - name: 测试（部署前必须全绿）
+        run: |
+          set -euo pipefail
+          npm install --no-save --ignore-scripts esbuild@0.28.2
+          npm run build
+          npm test
+
+      - name: 填 KV id 并部署
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          KV_ID: ${{ secrets.CF_KV_NAMESPACE_ID }}
+        run: |
+          set -euo pipefail
+          sed -i "s/在这里填你的 KV namespace id/$KV_ID/" wrangler.toml
+          grep -q "$KV_ID" wrangler.toml
+          npx -y wrangler@4 deploy
+
+      - name: 摘要
+        if: success()
+        run: |
+          {
+            echo '## Worker 已部署'
+            echo
+            echo '- 地址：https://zerom.wangzhiwei1124.dpdns.org/'
+            echo '- cron 每 3 小时自动重建配置（凭据保鲜）'
+            echo '- 客户端订阅更新一次即可拿到新配置'
+          } >> "$GITHUB_STEP_SUMMARY"

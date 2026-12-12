@@ -1,0 +1,42 @@
+name: Worker 测试
+
+# 改了 worker/ 就自动跑：打包 dist、确认 dist 与 src 同步、跑全部测试。
+# dist/worker.js 是真正部署出去的单文件，忘了重新打包是最常见的事故。
+
+on:
+  push:
+    paths: ['worker/**', '.github/workflows/worker-ci.yml']
+  pull_request:
+    paths: ['worker/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      - name: 装 esbuild（只装打包需要的，不装 wrangler）
+        run: npm install --no-save --ignore-scripts esbuild@0.28.2
+
+      - name: 打包并检查 dist 是否已同步提交
+        run: |
+          set -euo pipefail
+          npm run build
+          if ! git diff --exit-code -- dist/worker.js; then
+            echo "dist/worker.js 与 src/ 不同步：本地跑 npm run build 后把 dist 一起提交。"
+            exit 1
+          fi
+
+      - name: 跑全部测试
+        run: npm test

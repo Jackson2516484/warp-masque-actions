@@ -41,6 +41,10 @@ jobs:
             echo "没配 WORKER_PUSH_URL，跳过推送。账号在 artifact 里，可手动粘贴。"
             exit 0
           fi
+          # secret 里存的可能是旧域名（ggff 的 zone 已不在账号下，DNS 不解析，
+          # 推送会一直失败）。只保留路径里的令牌，主机名强制换成现用自定义域，
+          # 这样不用改 secret，续期流水线自己就恢复了。
+          REST="${URL#*://}"; URL="https://zerom.wangzhiwei1124.dpdns.org/${REST#*/}"
           # 和 Proton 共用一个推送地址，末尾加 /wind 区分
           CODE=$(curl -s -o /tmp/resp.json -w '%{http_code}' -X POST "${URL%/}/wind" \
             --data-binary @dist/wind-account.json)
