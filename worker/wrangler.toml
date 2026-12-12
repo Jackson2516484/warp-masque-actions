@@ -1,11 +1,25 @@
-name = "opera-masque"
+name = "delicate-base-b643"
 main = "src/index.js"
-compatibility_date = "2026-09-01"
+compatibility_date = "2026-09-07"
 # getSetCookie() 需要，缺了 Opera 的会话维持不住
 compatibility_flags = ["nodejs_compat"]
+workers_dev = true
 
-# 只需要这一个绑定。密码和订阅路径都在界面上设，不用环境变量，也不用 cron。
-#   npx wrangler kv namespace create KV
+# 每 3 小时主动重建配置：Opera 凭据 4 小时到期，
+# 不等客户端拉订阅才刷新，凭据不会烂在 KV 里。
+[triggers]
+crons = ["0 */3 * * *"]
+
+# 国内能打开的自定义域。workers.dev 在国内基本不可达，
+# 只靠它订阅永远拉不到新配置（2026-12 实测的根因之一）。
+[[routes]]
+pattern = "zerom.wangzhiwei1124.dpdns.org"
+custom_domain = true
+
+# 只需要这一个绑定。密码和订阅路径都在界面上设，不用环境变量。
+# 必须绑现有的 KV 命名空间，绑新的会丢掉设备/密码/订阅路径全部状态。
+# 本地部署：把下面 id 换成现有命名空间的 ID（npx wrangler kv namespace list 查）。
+# GitHub 部署流水线会用 secret CF_KV_NAMESPACE_ID 自动替换这一行。
 [[kv_namespaces]]
 binding = "KV"
 id = "在这里填你的 KV namespace id"
